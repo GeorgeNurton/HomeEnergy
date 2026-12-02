@@ -4,6 +4,7 @@ Uses the same (unofficial) API as the Ohme app. Read-only. Standard library only
 """
 import json
 import time
+from datetime import datetime, timezone
 import urllib.parse
 import urllib.request
 
@@ -11,6 +12,10 @@ import urllib.request
 GOOGLE_KEY = "AIzaSyC8ZeZngm33tpOXLpbXeKfwtyZ1WrkbdBY"
 API = "https://api.ohme.io"
 UA = "homeenergy/0.1"
+
+
+def _iso_ms(ms):
+    return datetime.fromtimestamp(int(ms // 1000), timezone.utc).isoformat()
 
 
 class Ohme:
@@ -71,4 +76,9 @@ class Ohme:
             "amps": power.get("amp"),
             "car_pct": soc,
             "online": (s.get("chargerStatus") or {}).get("online"),
+            # The charger's own charging plan. On Intelligent Octopus these are Octopus's slots,
+            # and sometimes include one Octopus's own slot list misses (e.g. one added on the spot).
+            "slots": [{"start": _iso_ms(x["startTimeMs"]), "end": _iso_ms(x["endTimeMs"])}
+                      for x in (s.get("allSessionSlots") or [])
+                      if x.get("startTimeMs") and x.get("endTimeMs")] if mode != "DISCONNECTED" else [],
         }

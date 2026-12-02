@@ -129,9 +129,11 @@ class State:
         with self.lock:
             d = dict(self.data)
             octo_rates = (d.get("rates") or {}).get("rates")
-            planned = (d.get("dispatches") or {}).get("planned")
+            planned = self._merge_ohme_slots(d)
             cheap, price, why = cheap_now(octo_rates, planned)
             dispatches = d.get("dispatches")
+            if planned and not dispatches:
+                dispatches = {"planned": planned}
             if dispatches and octo_rates:
                 # Mark slots that reach outside the night window: those are the *extra* cheap
                 # house time. Slots inside the night window only steer the car.
@@ -170,6 +172,24 @@ class State:
                 "costs": d.get("costs"),
                 "solar_forecast": d.get("solar_forecast"),
             }
+
+    def _merge_ohme_slots(self, d):
+        """Octopus's slot list, plus any slot only the Ohme knows about. On Intelligent Octopus
+        the Ohme's plan comes from Octopus, and Octopus's own list sometimes misses a slot
+        (seen 2 Dec 2026: 19:06-19:30 on the Ohme, absent from Octopus's list)."""
+        planned = list((d.get("dispatches") or {}).get("planned") or [])
+        ohme = d.get("ohme")
+        intelligent = "intelligent" in str((d.get("rates") or {}).get("name", "")).lower()
+        if not intelligent or not ohme or time.time() - ohme.get("time", 0) > 120:
+            return planned or (d.get("dispatches") or {}).get("planned")
+        for s in ohme.get("slots") or []:
+            a, b = _dt(s["start"]), _dt(s["end"])
+            covered = any(_dt(p["start"]) <= a and b <= _dt(p["end"]) for p in planned)
+            if not covered and b > a:
+                planned.append({"device": "OHME", "start": s["start"], "end": s["end"],
+                                "type": "OHME_PLAN", "kwh": None})
+        planned.sort(key=lambda p: _dt(p["start"]))
+        return planned
 
     def _car(self, d):
         """Is the car charging right now? charging = True / False / None (can't tell)."""
