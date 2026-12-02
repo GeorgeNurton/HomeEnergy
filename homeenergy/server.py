@@ -28,6 +28,10 @@ ROOT = Path(__file__).resolve().parent.parent
 STATIC = Path(__file__).resolve().parent / "static"
 log = logging.getLogger("homeenergy")
 ALERT_AFTER_S = 5 * 60   # a source failing for this long raises an alert
+# Octopus only matters for daytime extra slots (the night charge is set on the inverter and the
+# Shelly themselves), and its servers have bad days: only raise the alarm after an hour of failures.
+ALERT_AFTER = {"rates": 3600, "dispatches": 3600}
+RETRY_S = 120             # after a failure, try again this soon (not the source's normal interval)
 SOURCE_NAMES = {"inverter": "Inverter", "rates": "Octopus prices", "dispatches": "Octopus slots",
                 "ohme": "Ohme charger", "granny": "Granny charger (Shelly)", "granny_control": "Granny charger control", "control": "Battery control"}
 
@@ -110,7 +114,7 @@ class State:
         with self.lock:
             now = time.time()
             for src, since in self.error_since.items():
-                if now - since >= ALERT_AFTER_S:
+                if now - since >= ALERT_AFTER.get(src, ALERT_AFTER_S):
                     out.append(f"{SOURCE_NAMES.get(src, src)} not answering since "
                                f"{time.strftime('%H:%M', time.localtime(since))}: {self.errors.get(src)}")
             ctl = self.data.get("control") or {}
@@ -237,10 +241,12 @@ def poller(name, fn, state, interval, delay=0):
     while True:
         try:
             state.set(name, fn())
+            wait = interval
         except Exception as e:
             log.warning("%s failed: %s", name, e)
             state.fail(name, f"{type(e).__name__}: {e}")
-        time.sleep(interval)
+            wait = min(interval, RETRY_S)      # don't leave a long-interval source broken for ages
+        time.sleep(wait)
 
 
 def _log_page(events):
