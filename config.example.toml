@@ -57,6 +57,10 @@ cheap_slots = false   # true / "dry" / false, as for the granny charger
 # Longest it runs in any one slot, in minutes. A plain Shelly (16 A) carrying a 3 kW element for
 # hours runs warm; the tank thermostat usually stops it sooner anyway. 0 = no limit.
 max_run_min = 90
+# Pause if the Shelly itself gets this warm, and carry on (same slot) once it's back below the
+# second figure. Its own overheat cut-out is much hotter; this is gentler. 0 = no limit.
+pause_at_c = 70
+resume_below_c = 50
 
 [costs]
 # Daily standing charge in pence (on your bill or the Octopus app)

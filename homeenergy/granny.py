@@ -7,8 +7,12 @@ AND the Ohme car is actually charging), switch the Shelly on with its own built-
 after N seconds" timer set to the end of the slot. So if the Pi or the WiFi dies mid-slot, the
 Shelly still switches itself off on time.
 
-max_run_s caps how long it runs in any one slot (the immersion: a plain Shelly near its 16 A limit
-shouldn't carry it for hours). Once the cap is used up it stays off until the next slot.
+Two limits for a plain Shelly carrying a big load (the immersion: 3 kW near its 16 A rating):
+  max_run_s      - longest it runs in any one slot; once used up it stays off till the next slot.
+                   Time spent paused doesn't count.
+  hot_c, cool_c  - pause the run if the Shelly itself gets to hot_c, carry on once it's back
+                   below cool_c (if the slot is still going). The Shelly's own overheat cut-out
+                   is much hotter; this keeps it comfortable.
 
 The Pi only ever switches off what it switched on (it remembers when it started the Shelly's
 timer), so turning it on yourself from the Shelly app is left alone. At the end of each run it
@@ -27,11 +31,17 @@ def _ts(iso):
 
 
 class GrannyControl:
-    def __init__(self, shelly, live=True, on_event=None, name="granny charger", key="granny", max_run_s=None):
-        self.shelly, self.live, self.name, self.key, self.max_run_s = shelly, live, name, key, max_run_s
+    def __init__(self, shelly, live=True, on_event=None, name="granny charger", key="granny",
+                 max_run_s=None, hot_c=None, cool_c=None):
+        self.shelly, self.live, self.name, self.key = shelly, live, name, key
+        self.max_run_s, self.hot_c = max_run_s, hot_c
+        self.cool_c = cool_c if cool_c is not None else (hot_c - 20 if hot_c else None)
         self.on_event = on_event or (lambda text, level="info": None)
         self.mine = None          # (timer started at, ends at) of the timer this program set
-        self.began = None         # (first run started, slot end) in the current slot, for max_run_s
+        self.slot = None          # end of the slot the run budget below belongs to
+        self.used = 0.0           # seconds already run in that slot (for max_run_s)
+        self.dry_from = None      # dry run: when it would have started (keeps the message steady)
+        self.paused = False       # cooling down after reaching hot_c
         self.peak = None          # warmest the Shelly got during our run
         self.said = None          # last dry-run message, so it isn't repeated every 30 s
 
@@ -45,9 +55,11 @@ class GrannyControl:
                 return _ts(e["end"])
         return None
 
-    def _finished(self, why):
+    def _end_run(self, now, what):
+        if self.mine:
+            self.used += max(0.0, min(now, self.mine[1]) - self.mine[0])
         warm = f", Shelly got to {self.peak:.0f} °C" if self.peak is not None else ""
-        self.on_event(f"{self.name} off ({why}{warm})")
+        self.on_event(f"{self.name} {what}{warm}")
         self.mine, self.peak = None, None
 
     def step(self, snap, now=None):
@@ -58,29 +70,49 @@ class GrannyControl:
         end = self._slot_end(snap, now)
         timer_at, timer_len = g.get("timer_started_at"), g.get("timer_duration")
         is_mine = bool(self.mine and timer_at and abs(timer_at - self.mine[0]) < 5)
+        temp = g.get("temp_c")
 
-        if is_mine and g["on"] and g.get("temp_c") is not None:
-            self.peak = max(self.peak or g["temp_c"], g["temp_c"])
-        if self.mine and not is_mine:            # our run ended by the Shelly's own timer
-            self._finished("run finished")
+        if self.slot and (now > self.slot or (end is not None and abs(end - self.slot) > 3600)):
+            self.slot, self.used, self.dry_from = None, 0.0, None   # that slot is over (a blip isn't)
+        if is_mine and g["on"] and temp is not None:
+            self.peak = max(self.peak or temp, temp)
+        if self.mine and not is_mine:            # our run was ended by the Shelly's own timer
+            self._end_run(now, "off (run finished)")
 
-        if self.began and (now > self.began[1] or (end is not None and abs(end - self.began[1]) > 3600)):
-            self.began = None                    # that slot is over (a blip in "car charging" isn't)
+        # Too warm: pause our run, and stay off until it has cooled
+        if self.hot_c and temp is not None:
+            if is_mine and g["on"] and temp >= self.hot_c:
+                if self.live:
+                    self.shelly.set(False)
+                self._end_run(now, f"paused to cool, carries on below {self.cool_c:.0f} °C")
+                self.paused = True
+                return {"action": "off", "reason": f"Shelly at {temp:.0f} °C, cooling"}
+            if self.paused:
+                if temp >= self.cool_c:
+                    return {"action": "none",
+                            "reason": f"cooling: Shelly {temp:.0f} °C, carries on below {self.cool_c:.0f} °C"}
+                self.paused = False
+                self.on_event(f"{self.name}: Shelly cooled to {temp:.0f} °C")
+
         if end is not None:
             target = end - END_EARLY_S
             if self.max_run_s:
-                target = min(target, (self.began[0] if self.began else now) + self.max_run_s)
+                base = self.mine[0] if is_mine else (self.dry_from or now)
+                target = min(target, base + self.max_run_s - self.used)
             run = target - now
             if run < MIN_RUN_S:
-                capped = self.began and target < end - END_EARLY_S
+                if is_mine:
+                    return {"action": "on", "reason": "extra slot, finishing"}
+                capped = self.max_run_s and self.slot and target < end - END_EARLY_S
                 return {"action": "none", "reason": "run limit reached for this slot" if capped else "slot nearly over"}
             if g["on"] and not is_mine and not timer_at:
                 return {"action": "none", "reason": "already on (timer or switched on by hand)"}
             if is_mine and abs((timer_at + timer_len) - target) < RESYNC_S:
                 return {"action": "on", "reason": "extra slot, already running"}
             until = time.strftime("%H:%M", time.localtime(target))
-            self.began = self.began or (now, end)
+            self.slot = end
             if not self.live:
+                self.dry_from = self.dry_from or now
                 msg = f"{self.name} would switch on until {until} (extra slot, car charging) - dry run"
                 if msg != self.said:
                     self.said = msg
@@ -95,7 +127,7 @@ class GrannyControl:
         if g["on"] and is_mine:
             if self.live:
                 self.shelly.set(False)
-            self._finished("cheap slot over or car stopped charging")
+            self._end_run(now, "off (cheap slot over or car stopped charging)")
             return {"action": "off", "reason": "cheap slot over"}
         self.said = None
         return {"action": "none", "reason": ""}

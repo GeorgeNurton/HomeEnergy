@@ -391,6 +391,7 @@ def main():
             cap = sc.get("max_run_min")
             shelly_ctls.append((key, GrannyControl(
                 shelly, live=mode is True, name=words, key=key, max_run_s=cap * 60 if cap else None,
+                hot_c=sc.get("pause_at_c") or None, cool_c=sc.get("resume_below_c"),
                 on_event=lambda text, level="info", key=key: events.add(key, text, level=level))))
             log.info("%s in extra slots: %s", words, "LIVE" if mode is True else "dry run")
 
