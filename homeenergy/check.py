@@ -146,17 +146,17 @@ def check_ohme(secrets, cfg):
         say("fail", f"Ohme login failed ({type(e).__name__}: {e})")
 
 
-def check_granny(cfg):
-    gc = cfg.get("granny_charger", {})
+def check_shelly(cfg, section="granny_charger", words="granny charger", watts=2100):
+    gc = cfg.get(section, {})
     host = str(gc.get("host", "")).strip()
     if not host:
         return
     try:
-        s = ShellySwitch(host, watts=gc.get("watts", 2100)).status()
-        say("ok", f"granny charger Shelly at {host}: {'on' if s['on'] else 'off'}" +
-            ("" if s["measured"] else f" (no power meter: counted as {gc.get('watts', 2100)} W when on)"))
+        s = ShellySwitch(host, watts=gc.get("watts", watts)).status()
+        say("ok", f"{words} Shelly at {host}: {'on' if s['on'] else 'off'}" +
+            ("" if s["measured"] else f" (no power meter: counted as {gc.get('watts', watts)} W when on)"))
     except Exception as e:
-        say("fail", f"granny charger Shelly at {host} not answering ({type(e).__name__}: {e})")
+        say("fail", f"{words} Shelly at {host} not answering ({type(e).__name__}: {e})")
 
 
 def check_solar(cfg):
@@ -184,7 +184,8 @@ def main():
     check_inverter(cfg)
     check_octopus(secrets)
     check_ohme(secrets, cfg)
-    check_granny(cfg)
+    check_shelly(cfg)
+    check_shelly(cfg, "immersion", "immersion", 3000)
     check_solar(cfg)
     ctl = cfg.get("control", {})
     print("\n== Summary ==")

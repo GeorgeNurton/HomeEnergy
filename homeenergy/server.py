@@ -33,7 +33,8 @@ ALERT_AFTER_S = 5 * 60   # a source failing for this long raises an alert
 ALERT_AFTER = {"rates": 3600, "dispatches": 3600}
 RETRY_S = 120             # after a failure, try again this soon (not the source's normal interval)
 SOURCE_NAMES = {"inverter": "Inverter", "rates": "Octopus prices", "dispatches": "Octopus slots",
-                "ohme": "Ohme charger", "granny": "Granny charger (Shelly)", "granny_control": "Granny charger control", "control": "Battery control"}
+                "ohme": "Ohme charger", "granny": "Granny charger (Shelly)", "granny_control": "Granny charger control",
+                "immersion": "Immersion (Shelly)", "immersion_control": "Immersion control", "control": "Battery control"}
 
 
 class EventLog:
@@ -161,6 +162,8 @@ class State:
                 "ohme": d.get("ohme"),
                 "granny": d.get("granny"),
                 "granny_control": d.get("granny_control"),
+                "immersion": d.get("immersion"),
+                "immersion_control": d.get("immersion_control"),
                 "car": car,
                 "battery_kwh": self._battery_kwh(d.get("inverter")),
                 "control": d.get("control"),
@@ -374,16 +377,22 @@ def main():
     else:
         log.info("Ohme not configured (secrets.toml) - skipping")
 
-    gc = cfg.get("granny_charger", {})
-    granny_ctl = None
-    if str(gc.get("host", "")).strip():
-        shelly = ShellySwitch(gc["host"], watts=gc.get("watts", 2100))
-        start("granny", shelly.status, 30)
-        mode = gc.get("cheap_slots", False)       # true = switch it in extra slots, "dry" = just log
+    # Shelly-switched loads: (config section, name in the data, words, default watts)
+    shelly_ctls = []
+    for section, key, words, watts in (("granny_charger", "granny", "granny charger", 2100),
+                                       ("immersion", "immersion", "immersion", 3000)):
+        sc = cfg.get(section, {})
+        if not str(sc.get("host", "")).strip():
+            continue
+        shelly = ShellySwitch(sc["host"], watts=sc.get("watts", watts))
+        start(key, shelly.status, 30)
+        mode = sc.get("cheap_slots", False)       # true = switch it in extra slots, "dry" = just log
         if mode:
-            granny_ctl = GrannyControl(shelly, live=mode is True,
-                                       on_event=lambda text, level="info": events.add("granny", text, level=level))
-            log.info("granny charger in extra slots: %s", "LIVE" if mode is True else "dry run")
+            cap = sc.get("max_run_min")
+            shelly_ctls.append((key, GrannyControl(
+                shelly, live=mode is True, name=words, key=key, max_run_s=cap * 60 if cap else None,
+                on_event=lambda text, level="info", key=key: events.add(key, text, level=level))))
+            log.info("%s in extra slots: %s", words, "LIVE" if mode is True else "dry run")
 
     sol = cfg.get("solar")
     if sol and sol.get("kwp"):
@@ -421,8 +430,8 @@ def main():
         return result
 
     start("control", control_step, 30, delay=20)  # let the first readings arrive
-    if granny_ctl:
-        start("granny_control", lambda: granny_ctl.step(state.snapshot()), 30, delay=40)
+    for key, ctl in shelly_ctls:
+        start(key + "_control", lambda ctl=ctl: ctl.step(state.snapshot()), 30, delay=40)
 
     cost_cfg = cfg.get("costs", {})
     tracker = CostTracker(ROOT / "data" / "daily.json", standing_p=cost_cfg.get("standing_charge_p", 0.0),
@@ -441,7 +450,9 @@ def main():
             for c in (snap.get("ohme"), snap.get("granny")):     # every car charger we can see
                 if c and time.time() - c.get("time", 0) < 120:
                     car_w += c.get("power_w") or 0
-            usage.add(inv, car_w)
+            imm = snap.get("immersion")         # a cheap-slot boost, not the household's normal use
+            other_w = (imm.get("power_w") or 0) if imm and time.time() - imm.get("time", 0) < 120 else 0
+            usage.add(inv, car_w, other_w)
         return {**tracker.summary(), "usage": usage.summary()}
 
     start("costs", cost_step, 5, delay=15)

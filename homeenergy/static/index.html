@@ -136,6 +136,11 @@
     <div class="row2"><span class="big" id="granny">–</span><span class="sub" id="granny-sub"></span></div>
   </div>
 
+  <div class="card" id="immersion-card" style="display:none">
+    <div class="label">Immersion (upper)</div>
+    <div class="row2"><span class="big" id="immersion">–</span><span class="sub" id="immersion-sub"></span></div>
+  </div>
+
   <div class="card">
     <div class="label">Last 24 hours</div>
     <svg id="chart" viewBox="0 0 500 160" preserveAspectRatio="none"></svg>
@@ -233,6 +238,7 @@ function render(d) {
   tariff(d);
   car(d);
   granny(d);
+  immersion(d);
   control(d);
   advice(d.advice);
   money(d.costs);
@@ -409,6 +415,19 @@ function granny(d) {
   $("granny").textContent = g.on ? "on" : "off";
   $("granny-sub").textContent = g.on ? (g.measured ? kw(g.power_w) : `~${kw(g.power_w)} if the car is taking it`)
     : schedText(g.schedule);
+}
+
+function immersion(d) {
+  const g = d.immersion, err = d.errors.immersion, c = d.immersion_control;
+  if (!g && !err) return;
+  $("immersion-card").style.display = "block";
+  if (!g || (err && Date.now() / 1000 - g.time > 120)) {
+    $("immersion").textContent = "not answering"; $("immersion-sub").textContent = err || ""; return;
+  }
+  const temp = g.temp_c != null ? ` · Shelly ${Math.round(g.temp_c)} °C` : "";
+  $("immersion").textContent = g.on ? "on" : "off";
+  $("immersion-sub").textContent = (g.on ? (g.measured ? kw(g.power_w) : "heating until the tank's hot")
+    : (c && c.reason) || "on only in extra cheap slots") + temp;
 }
 
 function car(d) {

@@ -48,6 +48,16 @@ watts = 2100       # what the charger draws when on (used if the Shelly has no p
 #   cheap_slots = false  - leave it to the Shelly's own timer
 cheap_slots = false
 
+[immersion]
+# A Shelly relay switching an immersion heater (e.g. the upper element; the iBoost looks after
+# the solar one). Same idea as above, for extra daytime cheap slots only - leave host empty if none.
+host = ""
+watts = 3000       # the element's rating (most are 3 kW)
+cheap_slots = false   # true / "dry" / false, as for the granny charger
+# Longest it runs in any one slot, in minutes. A plain Shelly (16 A) carrying a 3 kW element for
+# hours runs warm; the tank thermostat usually stops it sooner anyway. 0 = no limit.
+max_run_min = 90
+
 [costs]
 # Daily standing charge in pence (on your bill or the Octopus app)
 standing_charge_p = 0.0

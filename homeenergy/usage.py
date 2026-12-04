@@ -50,8 +50,9 @@ class UsageLog:
         tmp.replace(self.path)     # never leaves a half-written file
         self._last_save = time.time()
 
-    def add(self, reading, car_w=0):
-        """Count one inverter reading. car_w = what the car charger is drawing right now."""
+    def add(self, reading, car_w=0, other_w=0):
+        """Count one inverter reading. car_w = what the car charger is drawing right now;
+        other_w = other switched loads (the immersion boost) left out of "home" but not counted as car."""
         t = reading["time"]
         last, self._last_time = self._last_time, t
         if last is None or not 0 < t - last <= MAX_GAP_S:
@@ -62,9 +63,10 @@ class UsageLog:
         key, hour = time.strftime("%Y-%m-%d", lt), lt.tm_hour
         house_w = max(reading.get("house_w", 0), 0)
         car_w = min(max(car_w or 0, 0), house_w)
+        other_w = min(max(other_w or 0, 0), house_w - car_w)
         with self.lock:
             d = self.days.setdefault(key, {k: [0.0] * 24 for k in KINDS})
-            d["home"][hour] += (house_w - car_w) * h / 1000
+            d["home"][hour] += (house_w - car_w - other_w) * h / 1000
             d["car"][hour] += car_w * h / 1000
             d["solar"][hour] += max(reading.get("solar_w", 0), 0) * h / 1000
             d["secs"][hour] += secs
