@@ -30,6 +30,8 @@
   #title { font-size: 22vmin; font-weight: 800; line-height: 1; letter-spacing: .02em; }
   #detail { font-size: 6.5vmin; margin-top: 1.5vmin; color: var(--fg); opacity: .85; }
   #next { font-size: 5vmin; margin-top: 3vmin; color: var(--dim); }
+  #car { font-size: 5vmin; margin-top: 1.5vmin; color: var(--fg); opacity: .85; }
+  #car:empty { display: none; }
   .green { border-color: var(--green) !important; } .green .dot { background: var(--green) !important; }
   .amber { border-color: var(--amber) !important; } .amber .dot { background: var(--amber) !important; }
   .red   { border-color: var(--red)   !important; } .red   .dot { background: var(--red)   !important; }
@@ -76,7 +78,7 @@
     #money b { font-size: 6.5vmin; }
     .tile { padding: 1.5vmin; display: flex; align-items: center; justify-content: space-between; text-align: left; }
     .tile .l { margin-top: 0; }
-    #title { font-size: 20vmin; } #detail { font-size: 5vmin; } #next { font-size: 4vmin; }
+    #title { font-size: 20vmin; } #detail { font-size: 5vmin; } #next { font-size: 4vmin; } #car { font-size: 4vmin; }
     .tile .v { font-size: 12vmin; } .tile .l { font-size: 4.4vmin; }
     #light .dot { width: 9vmin; height: 9vmin; }
   }
@@ -90,6 +92,7 @@
     <div id="title">Starting up…</div>
     <div id="detail"></div>
     <div id="next"></div>
+    <div id="car"></div>
     <div id="alert"></div>
   </div>
   <div id="sunf"></div>
@@ -142,6 +145,22 @@ function sunForecast(f) {
   $("sunf").classList.add("on");
 }
 
+// The car's next charging time (Octopus's plan plus the Ohme's own), back-to-back slots joined up.
+// Returns e.g. "Car charging till 19:30" or "Car charges in 1h 01m · 19:06–19:30", or "".
+function carSlotText(d, nowMs) {
+  const hhmm = ms => new Date(ms).toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit"});
+  const slots = (((d.dispatches || {}).planned) || [])
+    .map(p => [Date.parse(p.start), Date.parse(p.end)]).filter(([a, b]) => b > nowMs).sort((x, y) => x[0] - y[0]);
+  if (!slots.length) return "";
+  let [a, b] = slots[0];
+  for (const [s, e] of slots.slice(1)) { if (s <= b + 60000) b = Math.max(b, e); else break; }
+  if (a > nowMs + 24 * 3600000) return "";
+  if (a <= nowMs) return ((d.car || {}).charging ? "Car charging" : "Car slot now") + " till " + hhmm(b);
+  const mins = Math.round((a - nowMs) / 60000);
+  const wait = mins >= 60 ? `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, "0")}m` : `${mins} min`;
+  return `Car charges in ${wait} · ${hhmm(a)}–${hhmm(b)}`;
+}
+
 async function refresh() {
   try {
     // Give up on a request after 8 s (a dropped WiFi can otherwise leave it hanging forever)
@@ -163,6 +182,7 @@ async function refresh() {
     $("title").textContent = a.title || "";
     $("detail").textContent = a.detail || "";
     $("next").textContent = a.next || "";
+    $("car").textContent = carSlotText(d, Date.now() + skew);
     const alerts = d.alerts || [];
     $("alert").style.display = alerts.length ? "block" : "none";
     $("alert").textContent = alerts.length ? "⚠ " + (alerts[0].text || alerts[0].message || alerts[0]) +

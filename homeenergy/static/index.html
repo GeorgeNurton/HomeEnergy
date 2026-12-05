@@ -430,13 +430,31 @@ function immersion(d) {
     : (c && c.reason) || "on only in extra cheap slots") + temp;
 }
 
+// The car's next charging time (Octopus's plan plus the Ohme's own), back-to-back slots joined up.
+// Returns e.g. "Car charging till 19:30" or "Car charges in 1h 01m · 19:06–19:30", or "".
+function carSlotText(d, nowMs) {
+  const hhmm = ms => new Date(ms).toLocaleTimeString("en-GB", {hour: "2-digit", minute: "2-digit"});
+  const slots = (((d.dispatches || {}).planned) || [])
+    .map(p => [Date.parse(p.start), Date.parse(p.end)]).filter(([a, b]) => b > nowMs).sort((x, y) => x[0] - y[0]);
+  if (!slots.length) return "";
+  let [a, b] = slots[0];
+  for (const [s, e] of slots.slice(1)) { if (s <= b + 60000) b = Math.max(b, e); else break; }
+  if (a > nowMs + 24 * 3600000) return "";
+  if (a <= nowMs) return ((d.car || {}).charging ? "Car charging" : "Car slot now") + " till " + hhmm(b);
+  const mins = Math.round((a - nowMs) / 60000);
+  const wait = mins >= 60 ? `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, "0")}m` : `${mins} min`;
+  return `Car charges in ${wait} · ${hhmm(a)}–${hhmm(b)}`;
+}
+
 function car(d) {
   const o = d.ohme;
   if (!o && !d.errors.ohme) return;
   $("car-card").style.display = "block";
   if (!o) { $("car").textContent = "not connected"; $("car-pct").textContent = d.errors.ohme; return; }
   $("car").textContent = !o.plugged_in ? "unplugged" : o.charging ? "charging " + kw(o.power_w) : "plugged in";
-  $("car-pct").textContent = (o.car_pct != null ? o.car_pct + "% · " : "") + o.mode.toLowerCase().replace(/_/g, " ");
+  $("car-pct").textContent = (o.car_pct != null ? Math.round(o.car_pct) + "% · " : "") + o.mode.toLowerCase().replace(/_/g, " ");
+  const next = carSlotText(d, Date.now());
+  if (next) $("car-pct").textContent += " · " + next.replace(/^Car /, "");
 }
 
 function chart(h) {
