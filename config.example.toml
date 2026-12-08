@@ -62,6 +62,17 @@ max_run_min = 90
 pause_at_c = 70
 resume_below_c = 50
 
+[weather_warnings]
+# Met Office warnings (free, no account): keep a backup battery full while a storm is due, since
+# that's when power cuts happen. region: the Met Office region code - "se" London & South East
+# England (incl. Hampshire), "sw" South West, "ee" East, "em" East Midlands, "wm" West Midlands,
+# "nw" North West, "ne" North East, "yh" Yorkshire & Humber, "wl" Wales, "ni" N. Ireland,
+# Scotland: "dg" "st" "ta" "gr" "he" "os". Leave empty to switch off.
+region = ""
+places = ["Hampshire"]      # a warning counts only if it names one of these
+levels = ["Amber", "Red"]   # add "Yellow" to be more cautious
+kinds = ["wind", "snow", "ice", "thunderstorm"]
+
 [costs]
 # Daily standing charge in pence (on your bill or the Octopus app)
 standing_charge_p = 0.0

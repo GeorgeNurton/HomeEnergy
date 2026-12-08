@@ -141,6 +141,12 @@
     <div class="row2"><span class="big" id="granny">–</span><span class="sub" id="granny-sub"></span></div>
   </div>
 
+  <div class="card" id="weather-card" style="display:none">
+    <div class="label">Storm warnings</div>
+    <div id="weather"></div>
+    <div class="sub" style="margin-top:6px">Source: <a href="https://www.metoffice.gov.uk/weather/warnings-and-advice/uk-warnings" style="color:inherit">Met Office</a></div>
+  </div>
+
   <div class="card" id="immersion-card" style="display:none">
     <div class="label">Immersion (upper)</div>
     <div class="row2"><span class="big" id="immersion">–</span><span class="sub" id="immersion-sub"></span></div>
@@ -249,6 +255,7 @@ function render(d) {
   car(d);
   granny(d);
   immersion(d);
+  weather(d);
   control(d);
   advice(d.advice);
   money(d.costs);
@@ -457,6 +464,20 @@ function carSlotText(d, nowMs) {
   const mins = Math.round((a - nowMs) / 60000);
   const wait = mins >= 60 ? `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, "0")}m` : `${mins} min`;
   return `Car charges in ${wait} · ${hhmm(a)}–${hhmm(b)}`;
+}
+
+function weather(d) {
+  const w = d.weather_warnings, err = d.errors.weather_warnings;
+  if (!w && !err) return;
+  $("weather-card").style.display = "block";
+  if (!w) { $("weather").textContent = "Met Office not answering: " + err; return; }
+  const when = s => new Date(s * 1000).toLocaleString("en-GB", {weekday: "short", hour: "2-digit", minute: "2-digit"});
+  let html = w.keep_full
+    ? `<div class="big" style="color:var(--warn)">${w.why}</div><div class="sub">Backup battery: keep it full${w.dry_run ? " (not connected yet - just logging)" : ""}</div>`
+    : `<div class="sub">No amber or red storm warning for us · backup battery on its normal reserve</div>`;
+  for (const x of w.warnings || [])
+    html += `<div class="sub" style="margin-top:4px">${x.title} · ${when(x.start)}–${when(x.end)} · ${x.ours ? "covers us" : "not our area"}</div>`;
+  $("weather").innerHTML = html;
 }
 
 async function immersionDo(what, minutes) {

@@ -23,6 +23,7 @@ from .ohme import Ohme
 from .shelly import ShellySwitch
 from .granny import GrannyControl
 from .hotwater import HotWater
+from .warnings import Warnings
 from .solar import SolarForecast
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -31,7 +32,7 @@ log = logging.getLogger("homeenergy")
 ALERT_AFTER_S = 5 * 60   # a source failing for this long raises an alert
 # Octopus only matters for daytime extra slots (the night charge is set on the inverter and the
 # Shelly themselves), and its servers have bad days: only raise the alarm after an hour of failures.
-ALERT_AFTER = {"rates": 3600, "dispatches": 3600}
+ALERT_AFTER = {"rates": 3600, "dispatches": 3600, "weather_warnings": 6 * 3600}
 RETRY_S = 120             # after a failure, try again this soon (not the source's normal interval)
 SOURCE_NAMES = {"inverter": "Inverter", "rates": "Octopus prices", "dispatches": "Octopus slots",
                 "ohme": "Ohme charger", "granny": "Granny charger (Shelly)", "granny_control": "Granny charger control",
@@ -165,6 +166,7 @@ class State:
                 "granny_control": d.get("granny_control"),
                 "immersion": d.get("immersion"),
                 "immersion_control": d.get("immersion_control"),
+                "weather_warnings": d.get("weather_warnings"),
                 "car": car,
                 "battery_kwh": self._battery_kwh(d.get("inverter")),
                 "control": d.get("control"),
@@ -433,6 +435,33 @@ def main():
                            shade_before=sol.get("shade_before", 8), shade_after=sol.get("shade_after", 17))
         start("solar_forecast", fc.fetch, 60 * 60)   # free service: 12 lookups an hour, use 1
     SOURCE_NAMES["solar_forecast"] = "Solar forecast"
+
+    # Met Office warnings: keep the backup battery full while a storm is due (dry run for now)
+    ww = cfg.get("weather_warnings", {})
+    if str(ww.get("region", "")).strip():
+        watcher = Warnings(ww["region"], ww.get("places", ["Hampshire"]), ww.get("levels", ["Amber", "Red"]),
+                           ww.get("kinds", ["wind", "snow", "ice", "thunderstorm"]))
+        seen, last_keep = set(), [None]
+
+        def warnings_step():
+            r = watcher.fetch()
+            r["dry_run"] = True
+            for w in r["warnings"]:
+                if w["id"] not in seen:          # log each warning once, with its full text
+                    seen.add(w["id"])
+                    note = "covers us" if w["ours"] else "not our area"
+                    if not w["times_read"]:
+                        note += ", times not read"
+                    events.add("weather", f'{w["title"]} ({note}) - {w["text"]}')
+            if r["keep_full"] != last_keep[0]:
+                if r["keep_full"]:
+                    events.add("weather", "backup battery: would keep it full - " + r["why"] + " (dry run)")
+                elif last_keep[0]:
+                    events.add("weather", "backup battery: would go back to the normal reserve (dry run)")
+                last_keep[0] = r["keep_full"]
+            return r
+        start("weather_warnings", warnings_step, 30 * 60)
+    SOURCE_NAMES["weather_warnings"] = "Met Office warnings"
 
     ctl_cfg = cfg.get("control", {})
     night_cfg = str(ctl_cfg.get("night_slot", "2330-0530"))

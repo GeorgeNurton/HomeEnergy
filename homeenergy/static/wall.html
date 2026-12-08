@@ -31,6 +31,8 @@
   #detail { font-size: 6.5vmin; margin-top: 1.5vmin; color: var(--fg); opacity: .85; }
   #next { font-size: 5vmin; margin-top: 3vmin; color: var(--dim); }
   #car { font-size: 8vmin; font-weight: 700; margin-top: 2.5vmin; color: var(--fg); }
+  #storm { font-size: 5.5vmin; font-weight: 700; margin-top: 2vmin; color: var(--amber); }
+  #storm:empty { display: none; }
   #car:empty { display: none; }
   .green { border-color: var(--green) !important; } .green .dot { background: var(--green) !important; }
   .amber { border-color: var(--amber) !important; } .amber .dot { background: var(--amber) !important; }
@@ -84,6 +86,7 @@
     <div id="detail"></div>
     <div id="next"></div>
     <div id="car"></div>
+    <div id="storm"></div>
     <div id="alert"></div>
   </div>
   <div id="tiles">
@@ -188,6 +191,9 @@ async function refresh() {
     $("spent").textContent = t ? money(t.spent_p) : "--";
     $("saved").textContent = t ? money(t.saved_p) : "--";
     hotWater((d.costs || {}).hot_water, Date.now() + skew);
+    // A Met Office storm warning that covers us (the backup battery is being kept full)
+    const ww = d.weather_warnings;
+    $("storm").textContent = ww && ww.keep_full ? "⚠ " + ww.why : "";
     lastOk = Date.now();
     $("status").textContent = cheap.now ? "cheap rate" : (cheap.price_p ? cheap.price_p + "p a unit" : "");
   } catch (e) {
