@@ -147,6 +147,12 @@
     <div class="sub" style="margin-top:6px">Source: <a href="https://www.metoffice.gov.uk/weather/warnings-and-advice/uk-warnings" style="color:inherit">Met Office</a></div>
   </div>
 
+  <div class="card" id="anker-card" style="display:none">
+    <div class="label">Backup battery (Anker)</div>
+    <div class="row2"><span class="big" id="anker">–</span><span class="sub" id="anker-sub"></span></div>
+    <div class="sub" id="anker-plan"></div>
+  </div>
+
   <div class="card" id="immersion-card" style="display:none">
     <div class="label">Immersion (upper)</div>
     <div class="row2"><span class="big" id="immersion">–</span><span class="sub" id="immersion-sub"></span></div>
@@ -256,6 +262,7 @@ function render(d) {
   granny(d);
   immersion(d);
   weather(d);
+  anker(d);
   control(d);
   advice(d.advice);
   money(d.costs);
@@ -478,6 +485,25 @@ function weather(d) {
   for (const x of w.warnings || [])
     html += `<div class="sub" style="margin-top:4px">${x.title} · ${when(x.start)}–${when(x.end)} · ${x.ours ? "covers us" : "not our area"}</div>`;
   $("weather").innerHTML = html;
+}
+
+function anker(d) {
+  const a = d.anker, err = d.errors.anker, c = d.anker_control;
+  if (!a && !err) return;
+  $("anker-card").style.display = "block";
+  if (!a || (err && Date.now() / 1000 - a.time > 120)) {
+    $("anker").textContent = "not answering"; $("anker-sub").textContent = err || ""; return;
+  }
+  $("anker").textContent = a.pct + " %";
+  const w = Math.abs(a.battery_w);
+  $("anker-sub").textContent = (a.state === "charging" || a.state === "discharging" ? `${a.state} ${kw(w)}` : a.state)
+    + ` · Anker app's ${a.mode} mode`;
+  if (!c) return;
+  const doing = {charge: `charge at ${kw(c.watts)}`, give: `give the house ${kw(c.watts)}`,
+                 hold: "hold", none: "nothing"}[c.action] || c.action;
+  const t = c.today_kwh || {};
+  $("anker-plan").textContent = (c.dry_run ? "Not controlled yet. The Pi would " : "Pi: ") + doing
+    + (c.reason ? ` (${c.reason})` : "") + (c.dry_run ? `. Today it would have given ${t.give || 0} kWh, charged ${t.charge || 0} kWh.` : "");
 }
 
 async function immersionDo(what, minutes) {

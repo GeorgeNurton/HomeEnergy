@@ -24,6 +24,7 @@ from .shelly import ShellySwitch
 from .granny import GrannyControl
 from .hotwater import HotWater
 from .warnings import Warnings
+from .anker import Anker, AnkerControl
 from .solar import SolarForecast
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -36,7 +37,8 @@ ALERT_AFTER = {"rates": 3600, "dispatches": 3600, "weather_warnings": 6 * 3600}
 RETRY_S = 120             # after a failure, try again this soon (not the source's normal interval)
 SOURCE_NAMES = {"inverter": "Inverter", "rates": "Octopus prices", "dispatches": "Octopus slots",
                 "ohme": "Ohme charger", "granny": "Granny charger (Shelly)", "granny_control": "Granny charger control",
-                "immersion": "Immersion (Shelly)", "immersion_control": "Immersion control", "control": "Battery control"}
+                "immersion": "Immersion (Shelly)", "immersion_control": "Immersion control", "control": "Battery control",
+                "anker": "Anker battery", "anker_control": "Anker control"}
 
 
 class EventLog:
@@ -167,6 +169,8 @@ class State:
                 "immersion": d.get("immersion"),
                 "immersion_control": d.get("immersion_control"),
                 "weather_warnings": d.get("weather_warnings"),
+                "anker": d.get("anker"),
+                "anker_control": d.get("anker_control"),
                 "car": car,
                 "battery_kwh": self._battery_kwh(d.get("inverter")),
                 "control": d.get("control"),
@@ -492,6 +496,15 @@ def main():
         return result
 
     start("control", control_step, 30, delay=20)  # let the first readings arrive
+
+    # Anker backup battery: dry run for now (works out and logs what it would do, writes nothing)
+    ak = cfg.get("anker", {})
+    if str(ak.get("host", "")).strip():
+        start("anker", Anker(ak["host"]).status, 15)
+        actl = AnkerControl(live=False, reserve_pct=ak.get("reserve_pct", 20),
+                            give_w=ak.get("give_w", 800), charge_w=ak.get("charge_w", 1000),
+                            on_event=lambda text, level="info": events.add("anker", text, level=level))
+        start("anker_control", lambda: actl.step(state.snapshot()), 30, delay=45)
     for key, ctl in shelly_ctls:
         start(key + "_control", lambda ctl=ctl: ctl.step(state.snapshot()), 30, delay=40)
 

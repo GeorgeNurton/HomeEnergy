@@ -105,6 +105,7 @@ class Warnings:
             "warnings": ws,
             "keep_full": why is not None,
             "why": _describe(why) if why else "",
+            "starts": why["start"] if why else None,
         }
 
 
