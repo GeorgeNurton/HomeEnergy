@@ -78,8 +78,10 @@ kinds = ["wind", "snow", "ice", "thunderstorm"]
 # "Modbus TCP" in the Anker app (Three-Party Control Settings) and reserve its address on the
 # router. Charges on the cheap rate, gives the house power at the day rate (never more than the
 # house is using, so it can't charge the GivEnergy), keeps reserve_pct for power cuts, and stays
-# full under a storm warning. Dry run for now: logs what it would do. Leave host empty to switch off.
+# full under a storm warning. It has no timeout of its own: if the Pi dies outright it carries on
+# with the last power it was given. Leave host empty to switch off.
 host = ""
+live = false                # false = just log what it would do; true = the Pi controls it
 reserve_pct = 20
 give_w = 800                # most it gives the house (the E5000's limit on a plug)
 charge_w = 1000             # most it charges at (up to 2500 W, if the circuit allows)

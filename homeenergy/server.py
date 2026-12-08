@@ -497,14 +497,23 @@ def main():
 
     start("control", control_step, 30, delay=20)  # let the first readings arrive
 
-    # Anker backup battery: dry run for now (works out and logs what it would do, writes nothing)
+    # Anker backup battery: read it, decide, and (if live) set it - every 10 s to follow the house
     ak = cfg.get("anker", {})
+    actl = None
     if str(ak.get("host", "")).strip():
-        start("anker", Anker(ak["host"]).status, 15)
-        actl = AnkerControl(live=False, reserve_pct=ak.get("reserve_pct", 20),
+        anker = Anker(ak["host"])
+        actl = AnkerControl(anker, live=ak.get("live", False) is True, reserve_pct=ak.get("reserve_pct", 20),
                             give_w=ak.get("give_w", 800), charge_w=ak.get("charge_w", 1000),
                             on_event=lambda text, level="info": events.add("anker", text, level=level))
-        start("anker_control", lambda: actl.step(state.snapshot()), 30, delay=45)
+        events.add("start", "Anker backup battery control " + ("LIVE" if actl.live else "dry run (watch only)"))
+
+        def anker_step():
+            try:
+                state.set("anker", anker.status())
+            except Exception as e:
+                state.fail("anker", f"{type(e).__name__}: {e}")
+            return actl.step(state.snapshot())
+        start("anker_control", anker_step, 10, delay=25)
     for key, ctl in shelly_ctls:
         start(key + "_control", lambda ctl=ctl: ctl.step(state.snapshot()), 30, delay=40)
 
@@ -540,6 +549,8 @@ def main():
     atexit.register(tracker.save)
     atexit.register(usage.save)
     atexit.register(hot.save)
+    if actl:
+        atexit.register(actl.release)   # don't leave the Anker running on its last orders
     # A normal stop (systemd, Ctrl+C) saves the day's totals on the way out.
     signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
 

@@ -503,7 +503,8 @@ function anker(d) {
                  hold: "hold", none: "nothing"}[c.action] || c.action;
   const t = c.today_kwh || {};
   $("anker-plan").textContent = (c.dry_run ? "Not controlled yet. The Pi would " : "Pi: ") + doing
-    + (c.reason ? ` (${c.reason})` : "") + (c.dry_run ? `. Today it would have given ${t.give || 0} kWh, charged ${t.charge || 0} kWh.` : "");
+    + (c.reason ? ` (${c.reason})` : "") + (c.error ? ` · control failing: ${c.error}` : "")
+    + `. Today ${c.dry_run ? "it would have given" : "given"} ${t.give || 0} kWh, charged ${t.charge || 0} kWh.`;
 }
 
 async function immersionDo(what, minutes) {
