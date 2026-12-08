@@ -19,7 +19,7 @@
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
   a { color: inherit; text-decoration: none; }
   #wrap { height: 100dvh; display: grid; gap: 2.2vmin; padding: 3vmin;
-    grid-template-rows: auto 1fr auto auto; transition: transform 2s; }
+    grid-template-rows: auto 1fr auto auto auto; transition: transform 2s; }
   #top { display: flex; justify-content: space-between; align-items: baseline; color: var(--dim);
     font-size: 4vmin; }
   #clock { font-size: 6vmin; color: var(--fg); font-variant-numeric: tabular-nums; }
@@ -30,7 +30,7 @@
   #title { font-size: 22vmin; font-weight: 800; line-height: 1; letter-spacing: .02em; }
   #detail { font-size: 6.5vmin; margin-top: 1.5vmin; color: var(--fg); opacity: .85; }
   #next { font-size: 5vmin; margin-top: 3vmin; color: var(--dim); }
-  #car { font-size: 5vmin; margin-top: 1.5vmin; color: var(--fg); opacity: .85; }
+  #car { font-size: 8vmin; font-weight: 700; margin-top: 2.5vmin; color: var(--fg); }
   #car:empty { display: none; }
   .green { border-color: var(--green) !important; } .green .dot { background: var(--green) !important; }
   .amber { border-color: var(--amber) !important; } .amber .dot { background: var(--amber) !important; }
@@ -47,22 +47,12 @@
   #alert { display: none; background: var(--red); color: #000; font-weight: 700; border-radius: 2vmin;
     padding: 1.5vmin 3vmin; font-size: 4vmin; }
   .stale #light, .stale #tiles { opacity: .35; }
-  #sunf { display: none; grid-template-columns: 1fr 1fr; gap: 4vmin; border: 1px solid var(--line);
-    border-radius: 3vmin; padding: 2.5vmin 3vmin; min-height: 0; }
-  .sd { display: flex; flex-direction: column; min-height: 0; }
-  .sd .h { font-size: 4.4vmin; color: var(--dim); }
-  .sd .h b { display: block; color: var(--fg); font-size: 7vmin; }
-  .bars { flex: 1; display: flex; align-items: flex-end; gap: .8vmin; margin-top: 1.5vmin;
-    min-height: 12vmin; border-bottom: 1px solid var(--line); }
-  .bars div { flex: 1; background: var(--amber); border-radius: .6vmin .6vmin 0 0; min-height: 2px; }
-  .bars div.past { opacity: .3; }
-  .bars div.now { background: var(--fg); }
-  .hl { display: flex; justify-content: space-between; font-size: 3.4vmin; color: var(--dim);
-    margin-top: .8vmin; }
+  #hot { font-size: 5vmin; color: var(--dim); text-align: center; }
+  #hot b { color: var(--fg); font-weight: 600; }
+  #hot.none { color: var(--amber); }
+  #hot:empty { display: none; }
   /* Portrait: one number per row, so they can be big */
   @media (orientation: portrait) {
-    #wrap { grid-template-rows: auto auto 1fr auto auto; }
-    #sunf.on { display: grid; }
     #tiles { grid-template-columns: 1fr; }
     .tile { display: flex; align-items: center; justify-content: space-between; text-align: left;
       padding: 1.5vmin 4vmin; }
@@ -70,15 +60,16 @@
   }
   /* Landscape (tablet or phone on its side): light on the left, numbers on the right */
   @media (orientation: landscape) {
-    #wrap { grid-template-columns: 1.15fr 1fr; grid-template-rows: auto 1fr auto; }
+    #wrap { grid-template-columns: 1.15fr 1fr; grid-template-rows: auto 1fr auto auto; }
     #top { grid-column: 1 / -1; }
-    #light { grid-row: 2 / 4; }
+    #light { grid-row: 2 / 5; }
+    #hot { font-size: 4vmin; }
     #tiles { grid-template-columns: 1fr; grid-template-rows: repeat(3, 1fr); }
     #money { justify-content: space-between; font-size: 4vmin; padding-top: 1.5vmin; }
     #money b { font-size: 6.5vmin; }
     .tile { padding: 1.5vmin; display: flex; align-items: center; justify-content: space-between; text-align: left; }
     .tile .l { margin-top: 0; }
-    #title { font-size: 20vmin; } #detail { font-size: 5vmin; } #next { font-size: 4vmin; } #car { font-size: 4vmin; }
+    #title { font-size: 20vmin; } #detail { font-size: 5vmin; } #next { font-size: 4vmin; } #car { font-size: 6vmin; }
     .tile .v { font-size: 12vmin; } .tile .l { font-size: 4.4vmin; }
     #light .dot { width: 9vmin; height: 9vmin; }
   }
@@ -95,12 +86,12 @@
     <div id="car"></div>
     <div id="alert"></div>
   </div>
-  <div id="sunf"></div>
   <div id="tiles">
     <div class="tile"><div class="v" id="batt">--</div><div class="l">battery</div></div>
     <div class="tile"><div class="v" id="sun">--</div><div class="l">sun now</div></div>
     <div class="tile"><div class="v" id="grid">--</div><div class="l" id="gridl">from the grid</div></div>
   </div>
+  <div id="hot"></div>
   <div id="money">
     <span>Today <b id="spent">--</b></span>
     <span class="saved">Saved <b id="saved">--</b></span>
@@ -122,27 +113,18 @@ function clock() {
   if (lastOk && age > 90) $("status").textContent = "no update for " + Math.round(age / 60) + " min";
 }
 
-function sunForecast(f) {
-  if (!f || !f.days) return;
-  const now = new Date();
-  const pad = n => String(n).padStart(2, "0");
-  const key = dt => `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`;
-  const today = key(now), tom = key(new Date(now.getTime() + 864e5));
-  // A fixed-ish scale so a dull day looks dull, not stretched to fill the box
-  const top = Math.max(...Object.values(f.hours), 2000);
-  const days = [[today, "Today"], [tom, "Tomorrow"]].filter(([k]) => f.days[k] != null);
-  if (!days.length) return;
-  $("sunf").innerHTML = days.map(([k, name]) => {
-    let bars = "";
-    for (let h = 7; h <= 17; h++) {
-      const w = f.hours[`${k} ${pad(h)}:00`] || 0;
-      const cls = k !== today ? "" : h < now.getHours() ? "past" : h === now.getHours() ? "now" : "";
-      bars += `<div class="${cls}" style="height:${(100 * w / top).toFixed(0)}%"></div>`;
-    }
-    return `<div class="sd"><div class="h">☀ ${name}<b>${f.days[k]} kWh</b></div>` +
-      `<div class="bars">${bars}</div><div class="hl"><span>07</span><span>12</span><span>17</span></div></div>`;
-  }).join("");
-  $("sunf").classList.add("on");
+// Has the hot water had a top-up today (spare sun to the iBoost, the immersion, cheap power)?
+function hotWater(h, nowMs) {
+  const el = $("hot");
+  if (!h || new Date(nowMs).getHours() < h.from_hour) { el.textContent = ""; return; }
+  const t = m => m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m` : `${m} min`;
+  const parts = [];
+  if (h.sun_min) parts.push(`spare sun <b>${t(h.sun_min)}</b>`);
+  if (h.immersion_min) parts.push(`immersion <b>${t(h.immersion_min)}</b>`);
+  if (h.cheap_min) parts.push(`cheap rate <b>${t(h.cheap_min)}</b>`);
+  el.className = parts.length ? "" : "none";
+  el.innerHTML = parts.length ? `Hot water since ${h.from_hour}am: ` + parts.join(" · ")
+                              : `No hot water top-up since ${h.from_hour}am`;
 }
 
 // The car's next charging time (Octopus's plan plus the Ohme's own), back-to-back slots joined up.
@@ -181,8 +163,10 @@ async function refresh() {
     light.className = a.colour || "grey";
     $("title").textContent = a.title || "";
     $("detail").textContent = a.detail || "";
-    $("next").textContent = a.next || "";
-    $("car").textContent = carSlotText(d, Date.now() + skew);
+    const carText = carSlotText(d, Date.now() + skew);
+    $("car").textContent = carText;
+    // The big car line already says when the car's cheap time is, so don't repeat it
+    $("next").textContent = carText ? (a.next || "").replace(/ or .* if the car charges/, "") : (a.next || "");
     const alerts = d.alerts || [];
     $("alert").style.display = alerts.length ? "block" : "none";
     $("alert").textContent = alerts.length ? "⚠ " + (alerts[0].text || alerts[0].message || alerts[0]) +
@@ -203,7 +187,7 @@ async function refresh() {
     const t = (d.costs || {}).today;
     $("spent").textContent = t ? money(t.spent_p) : "--";
     $("saved").textContent = t ? money(t.saved_p) : "--";
-    sunForecast(d.solar_forecast);
+    hotWater((d.costs || {}).hot_water, Date.now() + skew);
     lastOk = Date.now();
     $("status").textContent = cheap.now ? "cheap rate" : (cheap.price_p ? cheap.price_p + "p a unit" : "");
   } catch (e) {

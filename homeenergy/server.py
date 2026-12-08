@@ -22,6 +22,7 @@ from .octopus import Octopus, cheap_now
 from .ohme import Ohme
 from .shelly import ShellySwitch
 from .granny import GrannyControl
+from .hotwater import HotWater
 from .solar import SolarForecast
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -299,7 +300,9 @@ tr.err td { color:var(--err); } .m { color:var(--muted); }
 <table>{rows}</table></main></body></html>"""
 
 
-def make_handler(state, events):
+def make_handler(state, events, switches=None):
+    switches = switches or {}      # key -> function(what, minutes) for the boost / stop buttons
+
     class Handler(BaseHTTPRequestHandler):
         def _send(self, code, body, ctype):
             self.send_response(code)
@@ -325,6 +328,23 @@ def make_handler(state, events):
                 except Exception as e:  # never let the advice break the dashboard
                     snap["advice"] = {"colour": "grey", "title": "Advice unavailable", "detail": str(e), "next": ""}
                 self._send(200, json.dumps(snap).encode(), "application/json")
+            else:
+                self._send(404, b"not found", "text/plain")
+
+        def do_POST(self):
+            # /api/immersion/boost?min=60   /api/immersion/stop   (home network only, like the rest)
+            from urllib.parse import urlparse, parse_qs
+            u = urlparse(self.path)
+            parts = u.path.strip("/").split("/")
+            if len(parts) == 3 and parts[0] == "api" and parts[1] in switches and parts[2] in ("boost", "stop"):
+                try:
+                    minutes = int(parse_qs(u.query).get("min", ["60"])[0])
+                    if not 5 <= minutes <= 240:
+                        raise ValueError("boost must be 5-240 minutes")
+                    result = switches[parts[1]](parts[2], minutes)
+                    self._send(200, json.dumps(result).encode(), "application/json")
+                except Exception as e:
+                    self._send(500, json.dumps({"error": str(e)}).encode(), "application/json")
             else:
                 self._send(404, b"not found", "text/plain")
 
@@ -378,7 +398,7 @@ def main():
         log.info("Ohme not configured (secrets.toml) - skipping")
 
     # Shelly-switched loads: (config section, name in the data, words, default watts)
-    shelly_ctls = []
+    shelly_ctls, switches = [], {}
     for section, key, words, watts in (("granny_charger", "granny", "granny charger", 2100),
                                        ("immersion", "immersion", "immersion", 3000)):
         sc = cfg.get(section, {})
@@ -387,13 +407,25 @@ def main():
         shelly = ShellySwitch(sc["host"], watts=sc.get("watts", watts))
         start(key, shelly.status, 30)
         mode = sc.get("cheap_slots", False)       # true = switch it in extra slots, "dry" = just log
-        if mode:
-            cap = sc.get("max_run_min")
-            shelly_ctls.append((key, GrannyControl(
-                shelly, live=mode is True, name=words, key=key, max_run_s=cap * 60 if cap else None,
-                hot_c=sc.get("pause_at_c") or None, cool_c=sc.get("resume_below_c"),
-                on_event=lambda text, level="info", key=key: events.add(key, text, level=level))))
-            log.info("%s in extra slots: %s", words, "LIVE" if mode is True else "dry run")
+        cap = sc.get("max_run_min")
+        ctl = GrannyControl(
+            shelly, live=mode is True, slots=bool(mode), name=words, key=key,
+            max_run_s=cap * 60 if cap else None,
+            hot_c=sc.get("pause_at_c") or None, cool_c=sc.get("resume_below_c"),
+            on_event=lambda text, level="info", key=key: events.add(key, text, level=level))
+        shelly_ctls.append((key, ctl))
+        log.info("%s in extra slots: %s", words, "LIVE" if mode is True else "dry run" if mode else "off")
+
+        def switch(what, minutes, key=key, ctl=ctl, shelly=shelly):
+            snap = state.snapshot()
+            result = ctl.boost(minutes, snap) if what == "boost" else ctl.stop(snap)
+            state.set(key + "_control", result)
+            try:
+                state.set(key, shelly.status())     # show the change straight away
+            except Exception as e:
+                state.fail(key, str(e))
+            return result
+        switches[key] = switch
 
     sol = cfg.get("solar")
     if sol and sol.get("kwp"):
@@ -438,6 +470,7 @@ def main():
     tracker = CostTracker(ROOT / "data" / "daily.json", standing_p=cost_cfg.get("standing_charge_p", 0.0),
                           export_p=cost_cfg.get("export_p", 0.0))
     usage = UsageLog(ROOT / "data" / "hourly.json")
+    hot = HotWater(ROOT / "data" / "hotwater.json")
     last_counted = [None]
 
     def cost_step():
@@ -454,7 +487,8 @@ def main():
             imm = snap.get("immersion")         # a cheap-slot boost, not the household's normal use
             other_w = (imm.get("power_w") or 0) if imm and time.time() - imm.get("time", 0) < 120 else 0
             usage.add(inv, car_w, other_w)
-        return {**tracker.summary(), "usage": usage.summary()}
+            hot.add(snap)
+        return {**tracker.summary(), "usage": usage.summary(), "hot_water": hot.summary()}
 
     start("costs", cost_step, 5, delay=15)
 
@@ -463,9 +497,10 @@ def main():
     import sys
     atexit.register(tracker.save)
     atexit.register(usage.save)
+    atexit.register(hot.save)
     # A normal stop (systemd, Ctrl+C) saves the day's totals on the way out.
     signal.signal(signal.SIGTERM, lambda *a: sys.exit(0))
 
     port = cfg["web"].get("port", 8080)
     log.info("dashboard on http://0.0.0.0:%d", port)
-    ThreadingHTTPServer(("0.0.0.0", port), make_handler(state, events)).serve_forever()
+    ThreadingHTTPServer(("0.0.0.0", port), make_handler(state, events, switches)).serve_forever()

@@ -66,6 +66,11 @@
   .row2 { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .pill { font-size: 13px; font-weight: 600; padding: 4px 10px; border-radius: 999px; background: var(--line); color: var(--muted); }
   .pill.on { background: var(--batt); color: #fff; }
+  .btns { display: flex; gap: 8px; margin-top: 10px; }
+  .btns button { flex: 1; font: inherit; font-weight: 600; padding: 10px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--bg); color: var(--text); cursor: pointer; }
+  .btns button.go { background: var(--warn); border-color: var(--warn); color: #fff; }
+  .btns button:disabled { opacity: .5; }
   #slots { margin-top: 6px; }
   .night { margin-bottom: 8px; }
   #slots div { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
@@ -139,6 +144,11 @@
   <div class="card" id="immersion-card" style="display:none">
     <div class="label">Immersion (upper)</div>
     <div class="row2"><span class="big" id="immersion">–</span><span class="sub" id="immersion-sub"></span></div>
+    <div class="sub" id="hot-water"></div>
+    <div class="btns">
+      <button class="go" id="imm-boost" onclick="immersionDo('boost', 60)">Boost 1 hour</button>
+      <button id="imm-stop" onclick="immersionDo('stop')">Stop</button>
+    </div>
   </div>
 
   <div class="card">
@@ -426,6 +436,9 @@ function immersion(d) {
   }
   const temp = g.temp_c != null ? ` · Shelly ${Math.round(g.temp_c)} °C` : "";
   $("immersion").textContent = g.on ? "on" : "off";
+  $("hot-water").textContent = hotWaterText((d.costs || {}).hot_water);
+  const r = (c && c.reason) || "";
+  if (g.on && /^boost until/.test(r)) $("immersion").textContent = "on · " + r;
   $("immersion-sub").textContent = (g.on ? (g.measured ? kw(g.power_w) : "heating until the tank's hot")
     : (c && c.reason) || "on only in extra cheap slots") + temp;
 }
@@ -444,6 +457,30 @@ function carSlotText(d, nowMs) {
   const mins = Math.round((a - nowMs) / 60000);
   const wait = mins >= 60 ? `${Math.floor(mins / 60)}h ${String(mins % 60).padStart(2, "0")}m` : `${mins} min`;
   return `Car charges in ${wait} · ${hhmm(a)}–${hhmm(b)}`;
+}
+
+async function immersionDo(what, minutes) {
+  const btns = [$("imm-boost"), $("imm-stop")];
+  btns.forEach(b => b.disabled = true);
+  try {
+    const r = await fetch(`/api/immersion/${what}` + (minutes ? `?min=${minutes}` : ""), {method: "POST"});
+    const j = await r.json();
+    if (!r.ok) alert("Didn't work: " + (j.error || r.status));
+  } catch (e) {
+    alert("Couldn't reach the Home Energy box");
+  }
+  btns.forEach(b => b.disabled = false);
+  tick();
+}
+
+function hotWaterText(h) {
+  if (!h || new Date().getHours() < h.from_hour) return "";
+  const t = m => m >= 60 ? `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, "0")}m` : `${m} min`;
+  const parts = [];
+  if (h.sun_min) parts.push(`spare sun ${t(h.sun_min)}`);
+  if (h.immersion_min) parts.push(`immersion ${t(h.immersion_min)}`);
+  if (h.cheap_min) parts.push(`cheap rate ${t(h.cheap_min)}`);
+  return parts.length ? `Hot water since ${h.from_hour}am: ` + parts.join(" · ") : `No hot water top-up since ${h.from_hour}am`;
 }
 
 function car(d) {
